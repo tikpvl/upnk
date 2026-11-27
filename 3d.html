@@ -1,0 +1,1552 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>УПНК — 3D Мониторинг прокалки кокса</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@600;700;800;900&family=Nunito:wght@600;700;800&display=swap" rel="stylesheet">
+    <style>
+        * {
+            box-sizing: border-box;
+            user-select: none;
+            -webkit-user-select: none;
+            -webkit-tap-highlight-color: transparent;
+        }
+
+        body {
+            margin: 0;
+            padding: 0;
+            overflow: hidden;
+            width: 100vw;
+            height: 100dvh;
+            font-family: 'Nunito', 'Montserrat', sans-serif;
+            background: #141920;
+            touch-action: none;
+        }
+
+        body {
+            margin: 0;
+            padding: 0;
+            overflow: hidden;
+            width: 100vw;
+            height: 100vh;
+            font-family: 'Nunito', 'Montserrat', sans-serif;
+            background: #141920;
+        }
+
+        #canvas-container {
+            position: fixed;
+            inset: 0;
+            width: 100%;
+            height: 100%;
+            z-index: 1;
+            cursor: grab;
+        }
+
+        #canvas-container:active {
+            cursor: grabbing;
+        }
+
+        .hud-glass {
+            background: rgba(255, 255, 255, 0.94);
+            backdrop-filter: blur(10px);
+            box-shadow: 0 12px 28px -6px rgba(0, 0, 0, 0.42), 0 4px 10px -2px rgba(0, 0, 0, 0.25);
+        }
+
+        .dark-glass {
+            background: rgba(20, 27, 36, 0.88);
+            backdrop-filter: blur(10px);
+            box-shadow: 0 12px 28px -6px rgba(0, 0, 0, 0.5);
+        }
+
+        @keyframes badgePop {
+            0% { transform: translate(-50%, -100%) scale(0.75); opacity: 0; }
+            75% { transform: translate(-50%, -115%) scale(1.04); opacity: 1; }
+            100% { transform: translate(-50%, -112%) scale(1); opacity: 1; }
+        }
+
+        .floating-3d-tag {
+            position: fixed;
+            z-index: 30;
+            pointer-events: auto;
+            transform: translate(-50%, -112%);
+            transition: left 0.08s linear, top 0.08s linear;
+            animation: badgePop 0.35s cubic-bezier(0.34, 1.56, 0.64, 1);
+        }
+
+        .action-btn {
+            transition: all 0.16s cubic-bezier(0.34, 1.56, 0.64, 1);
+        }
+
+        .action-btn:hover {
+            transform: translateY(-2px) scale(1.03);
+        }
+
+        .action-btn:active {
+            transform: translateY(1px) scale(0.97);
+        }
+
+        @keyframes slideInRight {
+            0% { transform: translateX(115%); opacity: 0; }
+            100% { transform: translateX(0); opacity: 1; }
+        }
+
+        .right-panel-enter {
+            animation: slideInRight 0.45s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+        }
+    </style>
+</head>
+<body>
+
+    <!-- 3D СЦЕНА WEBGL -->
+    <div id="canvas-container"></div>
+
+    <!-- ВЕРХНЯЯ ПАНЕЛЬ ЗАВОДА УПНК (АДАПТИВНАЯ ДЛЯ ТЕЛЕФОНА) -->
+    <header class="fixed top-2 left-2 right-2 sm:top-3 sm:left-3 sm:right-3 z-40 flex items-center justify-between gap-1.5 sm:gap-2.5 pointer-events-none">
+        <!-- Логотип УПНК -->
+        <div class="pointer-events-auto hud-glass px-2.5 py-1.5 sm:px-4 sm:py-2.5 rounded-xl sm:rounded-2xl border-2 border-slate-200 flex items-center gap-2 sm:gap-3 max-w-[66%] sm:max-w-none">
+            <div class="w-8 h-8 sm:w-10 sm:h-10 rounded-lg sm:rounded-xl bg-gradient-to-br from-orange-500 to-red-700 flex items-center justify-center text-white font-black text-xs sm:text-base shadow-inner tracking-tighter shrink-0">
+                УПНК
+            </div>
+            <div class="min-w-0">
+                <div class="flex items-center gap-1.5">
+                    <h1 class="text-slate-900 font-black text-sm sm:text-lg tracking-tight leading-none">УПНК</h1>
+                    <span class="px-1.5 py-0.5 text-[8px] sm:text-[10px] font-extrabold uppercase bg-orange-100 text-orange-700 rounded-full border border-orange-300 truncate">ПРОКАЛКА КОКСА</span>
+                </div>
+                <p id="header-subtitle" class="text-slate-500 text-[10px] sm:text-xs font-bold mt-0.5 truncate">Установка прокалки кокса • 3D</p>
+            </div>
+        </div>
+
+        <!-- Показатели печей прокалки -->
+        <div class="pointer-events-auto hidden md:flex items-center gap-5 hud-glass px-5 py-2 rounded-2xl border-2 border-slate-200">
+            <div class="flex items-center gap-2">
+                <span class="text-lg">🔥</span>
+                <div>
+                    <div class="text-[10px] uppercase font-bold text-slate-400">Температура печи</div>
+                    <div class="text-xs font-extrabold text-orange-600"><span id="kiln-temp">1 285</span> °C</div>
+                </div>
+            </div>
+            <div class="h-7 w-[1px] bg-slate-200"></div>
+            <div class="flex items-center gap-2">
+                <span class="text-lg">⚫</span>
+                <div>
+                    <div class="text-[10px] uppercase font-bold text-slate-400">Прокаленный кокс</div>
+                    <div class="text-xs font-extrabold text-slate-800"><span id="coke-tons">412.6</span> т/смена</div>
+                </div>
+            </div>
+            <div class="h-7 w-[1px] bg-slate-200"></div>
+            <div class="flex items-center gap-2">
+                <span class="text-lg">🎥</span>
+                <div>
+                    <div class="text-[10px] uppercase font-bold text-slate-400">Камера</div>
+                    <div class="text-xs font-extrabold text-sky-700">ЛКМ — вращение • Колесо — зум</div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Кнопки навигации -->
+        <div class="pointer-events-auto flex items-center gap-1.5 sm:gap-2 shrink-0">
+            <button id="sound-btn" onclick="toggleSound()" class="action-btn hud-glass px-2.5 py-2 sm:px-3.5 sm:py-2.5 rounded-xl sm:rounded-2xl border-2 border-slate-200 text-slate-700 font-extrabold text-xs flex items-center gap-1.5 cursor-pointer">
+                <span id="sound-icon">🔊</span>
+                <span class="hidden sm:inline">Звук</span>
+            </button>
+
+            <button id="back-to-plant-btn" onclick="switchToInterior ? switchToExterior() : null" class="hidden action-btn hud-glass px-2.5 py-2 sm:px-4 sm:py-2.5 rounded-xl sm:rounded-2xl border-2 border-sky-300 text-sky-700 font-extrabold text-[11px] sm:text-sm flex items-center gap-1 sm:gap-2 cursor-pointer">
+                <span>🏭</span>
+                <span class="hidden xs:inline sm:inline">На завод</span>
+            </button>
+        </div>
+    </header>
+
+    <!-- ПОДСКАЗКА ПО ЦЕНТРУ СВЕРХУ -->
+    <div id="top-guide" class="fixed top-14 sm:top-20 left-2 right-2 sm:left-1/2 sm:right-auto sm:-translate-x-1/2 sm:max-w-xl z-30 dark-glass text-white px-3.5 py-1.5 sm:px-5 sm:py-2 rounded-2xl sm:rounded-full text-[11px] sm:text-sm font-bold border border-white/15 flex items-center justify-center gap-2 pointer-events-none text-center leading-tight">
+        <span class="w-2 h-2 sm:w-2.5 sm:h-2.5 rounded-full bg-emerald-400 animate-ping shrink-0"></span>
+        <span id="guide-text">Нажмите на подсвеченный барак «Пост контроля прокалки №3», чтобы заглянуть внутрь</span>
+    </div>
+
+    <!-- 3D ПЛАВАЮЩАЯ МЕТКА НАД ЗДАНИЕМ (ВНЕШНИЙ ВИД) -->
+    <div id="building-3d-label" onclick="switchToInterior()" class="floating-3d-tag cursor-pointer">
+        <div class="bg-emerald-500 hover:bg-emerald-600 text-white px-2.5 py-1 sm:px-3.5 sm:py-1.5 rounded-xl sm:rounded-2xl border-2 border-white shadow-xl flex items-center gap-1.5 sm:gap-2 transition-transform hover:scale-105">
+            <span class="text-xs sm:text-sm">👆</span>
+            <div>
+                <div class="text-[9px] sm:text-[10px] uppercase font-extrabold text-emerald-100 leading-none">УПНК • Сектор прокалки</div>
+                <div class="text-[11px] sm:text-xs font-black leading-tight">Пост контроля №3 (Войти)</div>
+            </div>
+        </div>
+        <div class="w-2.5 h-2.5 sm:w-3 sm:h-3 bg-emerald-500 border-r-2 border-b-2 border-white rotate-45 mx-auto -mt-1.5"></div>
+    </div>
+
+    <!-- ПОСТОЯННАЯ 3D-МЕТКА ИМЕНИ И ФАМИЛИИ НАД САЛЫКОВЫМ АЗАМАТОМ -->
+    <div id="azamat-3d-label" onclick="onCharacterClicked()" class="hidden floating-3d-tag cursor-pointer">
+        <div id="azamat-name-pill" class="bg-slate-900/92 hover:bg-slate-800 text-white px-2.5 py-1 sm:px-3.5 sm:py-1.5 rounded-xl sm:rounded-2xl border-2 border-orange-400 shadow-2xl text-center transition-transform hover:scale-105 whitespace-nowrap">
+            <div class="text-[11px] sm:text-sm font-black tracking-tight text-white leading-tight">Салыков Азамат</div>
+            <div id="azamat-sub-status" class="text-[9px] sm:text-[10px] font-extrabold text-amber-300 mt-0.5">💤 Спит на посту (нажмите)</div>
+        </div>
+        <div class="w-2 h-2 sm:w-2.5 sm:h-2.5 bg-slate-900 border-r-2 border-b-2 border-orange-400 rotate-45 mx-auto -mt-1.5"></div>
+    </div>
+
+    <!-- ПОСТОЯННАЯ 3D-МЕТКА ИМЕНИ НАД ТЕМУРОМ -->
+    <div id="temur-3d-label" class="hidden floating-3d-tag pointer-events-none">
+        <div class="bg-slate-900/92 text-white px-2.5 py-1 sm:px-3 sm:py-1 rounded-xl sm:rounded-2xl border-2 border-sky-400 shadow-2xl text-center whitespace-nowrap">
+            <div class="text-[11px] sm:text-sm font-black tracking-tight text-white leading-tight">Темур</div>
+            <div id="temur-sub-status" class="text-[9px] sm:text-[10px] font-extrabold text-sky-300 mt-0.5">💼 Привёз чемодан</div>
+        </div>
+        <div class="w-2 h-2 sm:w-2.5 sm:h-2.5 bg-slate-900 border-r-2 border-b-2 border-sky-400 rotate-45 mx-auto -mt-1.5"></div>
+    </div>
+
+    <!-- ОКНО ВЫБОРА ИЗ ЧЕМОДАНА ТЕМУРА (НЕ ПЕРЕКРЫВАЕТ НИЖНИЙ ПОРТРЕТ НА МОБИЛЬНОМ) -->
+    <div id="briefcase-choice-panel" class="hidden fixed bottom-28 sm:bottom-20 left-2 right-2 sm:left-1/2 sm:right-auto sm:-translate-x-1/2 sm:w-[420px] z-40 hud-glass rounded-2xl sm:rounded-3xl border-2 sm:border-4 border-amber-500 p-2.5 sm:p-4 shadow-2xl">
+        <div class="flex items-center justify-between border-b border-slate-200 pb-1.5 sm:pb-2.5">
+            <div class="flex items-center gap-2">
+                <span class="text-lg sm:text-2xl">💼</span>
+                <div>
+                    <div class="text-[9px] sm:text-[10px] font-extrabold uppercase text-amber-600">Поставка на УПНК • Темур</div>
+                    <div class="text-xs sm:text-sm font-black text-slate-900 leading-tight">Выбор из открытого кейса:</div>
+                </div>
+            </div>
+        </div>
+        <div class="grid grid-cols-2 gap-2 sm:gap-3 mt-2 sm:mt-3">
+            <div id="choice-iqos" class="rounded-xl sm:rounded-2xl border-2 border-slate-200 bg-slate-50 p-2 sm:p-3 opacity-60 transition-all">
+                <div class="text-base sm:text-xl mb-0.5 sm:mb-1">🔋</div>
+                <div class="text-[11px] sm:text-xs font-black text-slate-800">Стики IQOS</div>
+                <div class="text-[9px] sm:text-[10px] font-bold text-slate-500 mt-0.5">Не подходит Азамату</div>
+            </div>
+            <div id="choice-contraband" class="rounded-xl sm:rounded-2xl border-2 border-emerald-500 bg-emerald-50 p-2 sm:p-3 shadow-md transition-all">
+                <div class="flex items-center justify-between">
+                    <span class="text-base sm:text-xl">🚬</span>
+                    <span class="text-[8px] sm:text-[9px] font-black uppercase bg-emerald-600 text-white px-1.5 py-0.5 rounded-full">Выбрано!</span>
+                </div>
+                <div class="text-[11px] sm:text-xs font-black text-emerald-950 mt-0.5 sm:mt-1">Контрабанда</div>
+                <div class="text-[9px] sm:text-[10px] font-bold text-emerald-700 mt-0.5">Отдаёт деньги 💵</div>
+            </div>
+        </div>
+    </div>
+
+    <!-- ФИНАЛЬНАЯ ПРАВАЯ / КОМПАКТНАЯ МОБИЛЬНАЯ ПАНЕЛЬ РЕЗУЛЬТАТОВ АНАЛИЗА -->
+    <aside id="right-results-panel" class="hidden fixed top-24 sm:top-24 left-2 right-2 sm:left-auto sm:right-4 z-40 sm:w-[320px] hud-glass rounded-2xl sm:rounded-3xl border-2 sm:border-4 border-orange-400 p-2.5 sm:p-4 shadow-2xl right-panel-enter">
+        <div class="flex items-center justify-between sm:justify-start gap-2.5 border-b border-slate-200 pb-2 sm:pb-3">
+            <div class="flex items-center gap-2">
+                <div class="w-8 h-8 sm:w-11 sm:h-11 rounded-xl sm:rounded-2xl bg-gradient-to-br from-orange-500 to-amber-600 flex items-center justify-center text-white font-black text-base sm:text-xl border-2 border-white shadow shrink-0">
+                    🧪
+                </div>
+                <div>
+                    <div class="text-[9px] sm:text-[10px] font-extrabold uppercase tracking-wider text-orange-600">Лаборатория УПНК • Итог</div>
+                    <div class="text-xs sm:text-base font-black text-slate-900 leading-tight">Салыков Азамат</div>
+                </div>
+            </div>
+            <span class="sm:hidden text-xs font-black text-white bg-red-600 px-2.5 py-1 rounded-lg shadow whitespace-nowrap">74% спирта</span>
+        </div>
+
+        <div class="mt-2 sm:mt-3 space-y-2 sm:space-y-3">
+            <div class="hidden sm:flex bg-red-50 border-2 border-red-200 rounded-2xl px-3.5 py-2.5 items-center justify-between gap-2">
+                <span class="text-xs font-extrabold text-red-950 leading-tight">Уровень алкоголя в крови:</span>
+                <span class="text-sm font-black text-white bg-red-600 px-3 py-1 rounded-xl shadow whitespace-nowrap">74% спирта</span>
+            </div>
+
+            <div class="bg-emerald-50/85 border border-emerald-200 rounded-xl p-2 sm:p-2.5 text-[11px] sm:text-xs font-bold text-slate-700 leading-snug">
+                <span class="text-emerald-700 font-black">✅ Анализ сдан!</span> Алкоголь в крови: <b>74% спирта</b>.<br>
+                <span id="extra-story-status" class="text-amber-700 font-extrabold mt-0.5 inline-block">🚬 Захотел покурить — едет Темур...</span>
+            </div>
+
+            <div class="pt-0.5 flex gap-2">
+                <button onclick="resetCharacterScene(event)" class="action-btn flex-1 py-2 sm:py-2.5 px-2.5 bg-sky-500 hover:bg-sky-600 text-white font-black text-[11px] sm:text-xs rounded-xl shadow cursor-pointer">
+                    🔄 Повторить
+                </button>
+                <button onclick="switchToExterior(event)" class="action-btn flex-1 py-2 sm:py-2.5 px-2.5 bg-slate-800 hover:bg-slate-900 text-white font-black text-[11px] sm:text-xs rounded-xl shadow cursor-pointer">
+                    🏭 На завод УПНК
+                </button>
+            </div>
+        </div>
+    </aside>
+
+    <!-- НИЖНЯЯ ПАНЕЛЬ УПРАВЛЕНИЯ: НА МОБИЛЬНОМ ВЫСТРОЕНА В ДВА ЧЕТКИХ ЯРУСА БЕЗ НАЛОЖЕНИЙ -->
+    <div id="bottom-hud-stack" class="fixed bottom-2 left-2 right-2 sm:bottom-3 sm:left-3 sm:right-3 z-40 flex flex-col sm:flex-row sm:items-end justify-between gap-1.5 sm:gap-3 pointer-events-none">
+        <!-- ПОРТРЕТ ПЕРСОНАЖА (АЛКОГОЛЬ СКРЫТ ДО ЗАВЕРШЕНИЯ АНАЛИЗА) -->
+        <div id="bottom-left-portrait" class="pointer-events-auto hud-glass rounded-2xl sm:rounded-3xl border-2 border-slate-200 p-2 sm:p-2.5 flex items-center gap-2.5 sm:gap-3 w-full sm:w-auto">
+            <div class="relative shrink-0">
+                <!-- Облачко мысли над портретом -->
+                <div id="portrait-thought" class="absolute -top-6 sm:-top-9 left-1/2 -translate-x-1/2 bg-white border-2 border-slate-300 rounded-full px-2 py-0.2 sm:px-2.5 sm:py-0.5 text-xs sm:text-sm shadow-md whitespace-nowrap">
+                    💤
+                </div>
+                <!-- Аватар персонажа в оранжевом жилете -->
+                <div class="w-10 h-10 sm:w-14 sm:h-14 rounded-xl sm:rounded-2xl bg-gradient-to-b from-sky-300 to-sky-600 border-2 border-white shadow-inner flex items-center justify-center text-2xl sm:text-3xl relative overflow-hidden">
+                    <span>👨🏻</span>
+                    <span class="absolute bottom-0 inset-x-0 h-2.5 sm:h-3.5 bg-orange-500 border-t border-amber-200"></span>
+                </div>
+                <span id="portrait-status-dot" class="absolute -bottom-0.5 -right-0.5 w-3.5 h-3.5 sm:w-4 sm:h-4 rounded-full bg-amber-400 border-2 border-white"></span>
+            </div>
+
+            <div class="min-w-0 flex-1 sm:pr-2">
+                <div class="flex items-center justify-between gap-2">
+                    <div class="text-xs font-black text-slate-900 truncate">Салыков Азамат</div>
+                    <!-- Скрыто до завершения сдачи анализа в туалете -->
+                    <div id="portrait-alcohol-text" class="hidden text-[10px] sm:text-[11px] font-extrabold text-red-600 whitespace-nowrap">74% спирта</div>
+                </div>
+                <div id="portrait-pending-text" class="text-[10px] sm:text-[11px] font-extrabold text-slate-500 mt-0.5 truncate">Анализ: ожидает проверки</div>
+                <div id="portrait-action-text" class="text-[10px] sm:text-[11px] font-bold text-slate-600 mt-0.5 truncate">Спит на посту прокалки</div>
+            </div>
+        </div>
+
+        <!-- ПАНЕЛЬ СКОРОСТИ ВРЕМЕНИ (НА МОБИЛЬНОМ СНИЗУ ПО ШИРИНЕ, НА ПК ПО ЦЕНТРУ) -->
+        <div class="pointer-events-auto sm:fixed sm:bottom-3 sm:left-1/2 sm:-translate-x-1/2 hud-glass rounded-full border-2 border-slate-200 px-3 py-1 sm:px-4 sm:py-1.5 flex items-center justify-between sm:justify-center gap-1.5 sm:gap-2 shadow-xl">
+            <div class="flex items-center gap-1.5">
+                <button onclick="setTimeScale(0)" id="spd-0" class="w-7 h-7 sm:w-8 sm:h-8 rounded-full flex items-center justify-center text-slate-600 hover:bg-slate-200 font-black text-xs cursor-pointer" title="Пауза">⏸</button>
+                <button onclick="setTimeScale(1)" id="spd-1" class="w-7 h-7 sm:w-8 sm:h-8 rounded-full flex items-center justify-center bg-emerald-500 text-white font-black text-xs shadow cursor-pointer" title="Обычная скорость">▶</button>
+                <button onclick="setTimeScale(2)" id="spd-2" class="w-7 h-7 sm:w-8 sm:h-8 rounded-full flex items-center justify-center text-slate-600 hover:bg-slate-200 font-black text-xs cursor-pointer" title="Ускорение x2">⏩</button>
+            </div>
+            <div class="h-4 sm:h-5 w-[1px] bg-slate-300 mx-1"></div>
+            <div id="plant-clock" class="text-[11px] sm:text-xs font-black text-slate-700 pr-1">Смена 1 • 14:35</div>
+        </div>
+    </div>
+
+    <!-- УВЕДОМЛЕНИЕ ВНИЗУ СПРАВА -->
+    <div id="toast-msg" class="fixed bottom-20 right-4 z-50 dark-glass text-white text-xs font-bold px-4 py-2.5 rounded-2xl border border-white/15 opacity-0 translate-y-4 transition-all duration-300 pointer-events-none">
+        Уведомление УПНК
+    </div>
+
+    <script>
+        // ==========================================
+        // ЗВУКОВОЙ СИНТЕЗАТОР (WEB AUDIO API)
+        // ==========================================
+        let soundEnabled = true;
+        let audioCtx = null;
+
+        function ensureAudio() {
+            if (!audioCtx) {
+                const AudioContextClass = window.AudioContext || window.webkitAudioContext;
+                if (AudioContextClass) audioCtx = new AudioContextClass();
+            }
+            if (audioCtx && audioCtx.state === 'suspended') {
+                audioCtx.resume();
+            }
+        }
+
+        function toggleSound() {
+            soundEnabled = !soundEnabled;
+            document.getElementById('sound-icon').textContent = soundEnabled ? '🔊' : '🔇';
+            if (soundEnabled) playTone(520, 0.1, 'sine');
+        }
+
+        function playTone(freq, duration = 0.15, type = 'sine', delay = 0) {
+            if (!soundEnabled) return;
+            try {
+                ensureAudio();
+                if (!audioCtx) return;
+                const osc = audioCtx.createOscillator();
+                const gain = audioCtx.createGain();
+                osc.type = type;
+                osc.frequency.setValueAtTime(freq, audioCtx.currentTime + delay);
+                gain.gain.setValueAtTime(0.08, audioCtx.currentTime + delay);
+                gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + delay + duration);
+                osc.connect(gain);
+                gain.connect(audioCtx.destination);
+                osc.start(audioCtx.currentTime + delay);
+                osc.stop(audioCtx.currentTime + delay + duration);
+            } catch (err) {}
+        }
+
+        function playStreamAudio(durationSec = 2.8) {
+            if (!soundEnabled) return;
+            try {
+                ensureAudio();
+                if (!audioCtx) return;
+                const bufferSize = Math.floor(audioCtx.sampleRate * durationSec);
+                const noiseBuffer = audioCtx.createBuffer(1, bufferSize, audioCtx.sampleRate);
+                const output = noiseBuffer.getChannelData(0);
+                for (let i = 0; i < bufferSize; i++) {
+                    output[i] = (Math.random() * 2 - 1) * 0.35;
+                }
+                const whiteNoise = audioCtx.createBufferSource();
+                whiteNoise.buffer = noiseBuffer;
+
+                const filter = audioCtx.createBiquadFilter();
+                filter.type = 'bandpass';
+                filter.frequency.setValueAtTime(1100, audioCtx.currentTime);
+                filter.Q.setValueAtTime(3.2, audioCtx.currentTime);
+
+                const gain = audioCtx.createGain();
+                gain.gain.setValueAtTime(0.01, audioCtx.currentTime);
+                gain.gain.linearRampToValueAtTime(0.07, audioCtx.currentTime + 0.25);
+                gain.gain.setValueAtTime(0.06, audioCtx.currentTime + durationSec - 0.3);
+                gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + durationSec);
+
+                whiteNoise.connect(filter);
+                filter.connect(gain);
+                gain.connect(audioCtx.destination);
+                whiteNoise.start();
+            } catch (err) {}
+        }
+
+        // ==========================================
+        // ИНИЦИАЛИЗАЦИЯ THREE.JS СЦЕНЫ И РЕНДЕРЕРА
+        // ==========================================
+        const container = document.getElementById('canvas-container');
+        const scene = new THREE.Scene();
+        scene.background = new THREE.Color(0x1b2430);
+        scene.fog = new THREE.FogExp2(0x1b2430, 0.011);
+
+        const camera = new THREE.PerspectiveCamera(42, window.innerWidth / window.innerHeight, 0.1, 250);
+        const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+        renderer.setSize(window.innerWidth, window.innerHeight);
+        renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+        renderer.shadowMap.enabled = true;
+        renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+        container.appendChild(renderer.domElement);
+
+        // Освещение
+        const hemiLight = new THREE.HemisphereLight(0xdbeafe, 0x334155, 0.85);
+        scene.add(hemiLight);
+
+        const dirLight = new THREE.DirectionalLight(0xfff7ed, 1.15);
+        dirLight.position.set(18, 28, 16);
+        dirLight.castShadow = true;
+        dirLight.shadow.mapSize.width = 2048;
+        dirLight.shadow.mapSize.height = 2048;
+        dirLight.shadow.camera.near = 1;
+        dirLight.shadow.camera.far = 90;
+        const d = 26;
+        dirLight.shadow.camera.left = -d;
+        dirLight.shadow.camera.right = d;
+        dirLight.shadow.camera.top = d;
+        dirLight.shadow.camera.bottom = -d;
+        scene.add(dirLight);
+
+        const interiorPointLight = new THREE.PointLight(0xfffbeb, 0.9, 25);
+        interiorPointLight.position.set(-2, 5.2, 1);
+        scene.add(interiorPointLight);
+
+        // ==========================================
+        // 1. ВНЕШНИЙ ВИД ЗАВОДА УПНК (ПРОКАЛКА КОКСА)
+        // ==========================================
+        const exteriorGroup = new THREE.Group();
+        scene.add(exteriorGroup);
+
+        // Бетонная площадка территории УПНК
+        const groundMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.9 });
+        const ground = new THREE.Mesh(new THREE.BoxGeometry(70, 0.6, 52), groundMat);
+        ground.position.y = -0.3;
+        ground.receiveShadow = true;
+        exteriorGroup.add(ground);
+
+        // Дорожная разметка на территории
+        const roadMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.85 });
+        const road = new THREE.Mesh(new THREE.BoxGeometry(66, 0.05, 6), roadMat);
+        road.position.set(0, 0.02, 11);
+        road.receiveShadow = true;
+        exteriorGroup.add(road);
+
+        // Вращающиеся печи прокалки нефтяного кокса
+        const rotaryKilns = [];
+        const kilnMat = new THREE.MeshStandardMaterial({ color: 0x475569, metalness: 0.55, roughness: 0.45 });
+        const hotBandMat = new THREE.MeshStandardMaterial({ color: 0xea580c, emissive: 0x9a3412, emissiveIntensity: 0.65, roughness: 0.4 });
+
+        for (let i = 0; i < 2; i++) {
+            const zPos = -7 + i * 7.5;
+            const kilnGroup = new THREE.Group();
+            kilnGroup.position.set(-6, 2.8, zPos);
+
+            const drum = new THREE.Mesh(new THREE.CylinderGeometry(1.45, 1.45, 18, 24), kilnMat);
+            drum.rotation.z = Math.PI / 2 - 0.04;
+            drum.castShadow = true;
+            drum.receiveShadow = true;
+
+            const ring1 = new THREE.Mesh(new THREE.CylinderGeometry(1.56, 1.56, 0.7, 24), hotBandMat);
+            ring1.rotation.z = Math.PI / 2 - 0.04;
+            ring1.position.x = -3;
+            drum.add(ring1);
+
+            const ring2 = new THREE.Mesh(new THREE.CylinderGeometry(1.56, 1.56, 0.7, 24), hotBandMat);
+            ring2.rotation.z = Math.PI / 2 - 0.04;
+            ring2.position.x = 3;
+            drum.add(ring2);
+
+            kilnGroup.add(drum);
+            rotaryKilns.push(drum);
+
+            // Опоры печи
+            [-5.5, 5.5].forEach(px => {
+                const pier = new THREE.Mesh(new THREE.BoxGeometry(1.6, 2.4, 3.2), new THREE.MeshStandardMaterial({ color: 0x64748b }));
+                pier.position.set(px, -1.6, 0);
+                pier.castShadow = true;
+                kilnGroup.add(pier);
+            });
+
+            exteriorGroup.add(kilnGroup);
+        }
+
+        // Дымовая труба УПНК
+        const chimney = new THREE.Mesh(
+            new THREE.CylinderGeometry(0.95, 1.55, 13, 20),
+            new THREE.MeshStandardMaterial({ color: 0x94a3b8, roughness: 0.7 })
+        );
+        chimney.position.set(-14.2, 6.5, -3.5);
+        chimney.castShadow = true;
+        exteriorGroup.add(chimney);
+
+        const smokeParticles = [];
+        const smokeMat = new THREE.MeshStandardMaterial({ color: 0xcbd5e1, transparent: true, opacity: 0.55 });
+        for (let i = 0; i < 14; i++) {
+            const sp = new THREE.Mesh(new THREE.SphereGeometry(0.65 + (i % 3) * 0.25, 10, 10), smokeMat);
+            sp.position.set(-14.2 + Math.random() * 1.5, 11 + i * 0.85, -3.5 + (Math.random() - 0.5));
+            exteriorGroup.add(sp);
+            smokeParticles.push(sp);
+        }
+
+        // Силосы хранения прокаленного кокса
+        for (let i = 0; i < 3; i++) {
+            const silo = new THREE.Mesh(
+                new THREE.CylinderGeometry(1.8, 1.8, 7.5, 20),
+                new THREE.MeshStandardMaterial({ color: 0x64748b, metalness: 0.4, roughness: 0.5 })
+            );
+            silo.position.set(4.5 + i * 4.2, 3.75, -8.5);
+            silo.castShadow = true;
+            exteriorGroup.add(silo);
+        }
+
+        // КЛИКАБЕЛЬНЫЙ БАРАК «ПОСТ КОНТРОЛЯ ПРОКАЛКИ №3»
+        const targetBarrackGroup = new THREE.Group();
+        targetBarrackGroup.position.set(11, 0, 3.5);
+        exteriorGroup.add(targetBarrackGroup);
+
+        const barrackBody = new THREE.Mesh(
+            new THREE.BoxGeometry(9.5, 4.2, 6.2),
+            new THREE.MeshStandardMaterial({ color: 0x0284c7, roughness: 0.55 })
+        );
+        barrackBody.position.y = 2.1;
+        barrackBody.castShadow = true;
+        barrackBody.receiveShadow = true;
+        targetBarrackGroup.add(barrackBody);
+
+        const barrackRoof = new THREE.Mesh(
+            new THREE.BoxGeometry(10.1, 0.45, 6.8),
+            new THREE.MeshStandardMaterial({ color: 0xf97316, roughness: 0.5 })
+        );
+        barrackRoof.position.y = 4.4;
+        barrackRoof.castShadow = true;
+        targetBarrackGroup.add(barrackRoof);
+
+        // Светящийся ромб над бараком
+        const extCrystal = new THREE.Mesh(
+            new THREE.OctahedronGeometry(0.65, 0),
+            new THREE.MeshStandardMaterial({ color: 0x10b981, emissive: 0x059669, emissiveIntensity: 0.7 })
+        );
+        extCrystal.position.set(0, 6.8, 0);
+        targetBarrackGroup.add(extCrystal);
+
+        // ==========================================
+        // 2. ВНУТРЕННИЙ РАЗРЕЗ ПОМЕЩЕНИЯ (КАБИНЕТ + ТУАЛЕТ)
+        // ==========================================
+        const interiorGroup = new THREE.Group();
+        interiorGroup.visible = false;
+        scene.add(interiorGroup);
+
+        // Общий пол помещения (слева кабинет, справа санузел)
+        const officeFloor = new THREE.Mesh(
+            new THREE.BoxGeometry(11.6, 0.3, 6.6),
+            new THREE.MeshStandardMaterial({ color: 0x475569, roughness: 0.8 })
+        );
+        officeFloor.position.set(-1.8, -0.15, 0);
+        officeFloor.receiveShadow = true;
+        interiorGroup.add(officeFloor);
+
+        const toiletFloor = new THREE.Mesh(
+            new THREE.BoxGeometry(4.4, 0.3, 6.6),
+            new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.45 })
+        );
+        toiletFloor.position.set(6.2, -0.15, 0);
+        toiletFloor.receiveShadow = true;
+        interiorGroup.add(toiletFloor);
+
+        // Задняя стена в разрезе
+        const backWall = new THREE.Mesh(
+            new THREE.BoxGeometry(16.8, 4.4, 0.35),
+            new THREE.MeshStandardMaterial({ color: 0x94a3b8, roughness: 0.7 })
+        );
+        backWall.position.set(0.4, 2.2, -3.3);
+        backWall.receiveShadow = true;
+        interiorGroup.add(backWall);
+
+        // Левая стена
+        const leftWall = new THREE.Mesh(
+            new THREE.BoxGeometry(0.35, 4.4, 6.6),
+            new THREE.MeshStandardMaterial({ color: 0x64748b, roughness: 0.7 })
+        );
+        leftWall.position.set(-7.8, 2.2, 0);
+        interiorGroup.add(leftWall);
+
+        // Правая стена туалета
+        const rightWall = new THREE.Mesh(
+            new THREE.BoxGeometry(0.35, 4.4, 6.6),
+            new THREE.MeshStandardMaterial({ color: 0xcbd5e1, roughness: 0.6 })
+        );
+        rightWall.position.set(8.4, 2.2, 0);
+        interiorGroup.add(rightWall);
+
+        // Перегородка между кабинетом и санузлом с широким проходом (без двери, чтобы всё было видно)
+        const dividerBack = new THREE.Mesh(
+            new THREE.BoxGeometry(0.3, 4.4, 2.5),
+            new THREE.MeshStandardMaterial({ color: 0x94a3b8 })
+        );
+        dividerBack.position.set(4.0, 2.2, -2.05);
+        interiorGroup.add(dividerBack);
+
+        const dividerFront = new THREE.Mesh(
+            new THREE.BoxGeometry(0.3, 4.4, 1.4),
+            new THREE.MeshStandardMaterial({ color: 0x94a3b8 })
+        );
+        dividerFront.position.set(4.0, 2.2, 2.6);
+        interiorGroup.add(dividerFront);
+
+        // Мини-конвейер с коксом вдоль задней стены поста контроля
+        const belt = new THREE.Mesh(
+            new THREE.BoxGeometry(6.8, 0.65, 1.1),
+            new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.6 })
+        );
+        belt.position.set(-4.1, 0.45, -2.2);
+        interiorGroup.add(belt);
+
+        const cokeChunks = [];
+        const cokeMat = new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.9 });
+        for (let i = 0; i < 9; i++) {
+            const chunk = new THREE.Mesh(new THREE.DodecahedronGeometry(0.24, 0), cokeMat);
+            chunk.position.set(-7.2 + i * 0.75, 0.92, -2.2 + ((i % 2) - 0.5) * 0.25);
+            interiorGroup.add(chunk);
+            cokeChunks.push(chunk);
+        }
+
+        // Рабочий стол с компьютером в кабинете
+        const deskGroup = new THREE.Group();
+        deskGroup.position.set(-4.5, 0, 0.85);
+        interiorGroup.add(deskGroup);
+
+        const deskTop = new THREE.Mesh(
+            new THREE.BoxGeometry(2.8, 0.14, 1.35),
+            new THREE.MeshStandardMaterial({ color: 0xb45309, roughness: 0.5 })
+        );
+        deskTop.position.y = 1.05;
+        deskTop.castShadow = true;
+        deskTop.receiveShadow = true;
+        deskGroup.add(deskTop);
+
+        [[-1.25, -0.55], [1.25, -0.55], [-1.25, 0.55], [1.25, 0.55]].forEach(([lx, lz]) => {
+            const leg = new THREE.Mesh(new THREE.BoxGeometry(0.12, 1.05, 0.12), new THREE.MeshStandardMaterial({ color: 0x1e293b }));
+            leg.position.set(lx, 0.525, lz);
+            deskGroup.add(leg);
+        });
+
+        // Монитор ПК
+        const monitorStand = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.25, 0.18), new THREE.MeshStandardMaterial({ color: 0x0f172a }));
+        monitorStand.position.set(0, 1.24, -0.2);
+        deskGroup.add(monitorStand);
+
+        const monitorScreen = new THREE.Mesh(
+            new THREE.BoxGeometry(1.15, 0.72, 0.08),
+            new THREE.MeshStandardMaterial({ color: 0x0ea5e9, emissive: 0x0369a1, emissiveIntensity: 0.55 })
+        );
+        monitorScreen.position.set(0, 1.65, -0.2);
+        deskGroup.add(monitorScreen);
+
+        // Офисный стул Азамата
+        const chairGroup = new THREE.Group();
+        chairGroup.position.set(-4.5, 0, 1.95);
+        interiorGroup.add(chairGroup);
+
+        const chairSeat = new THREE.Mesh(new THREE.BoxGeometry(0.85, 0.14, 0.85), new THREE.MeshStandardMaterial({ color: 0x1e293b }));
+        chairSeat.position.y = 0.62;
+        chairGroup.add(chairSeat);
+
+        const chairBase = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.08, 0.62, 10), new THREE.MeshStandardMaterial({ color: 0x334155 }));
+        chairBase.position.y = 0.31;
+        chairGroup.add(chairBase);
+
+        const chairBack = new THREE.Mesh(new THREE.BoxGeometry(0.82, 0.9, 0.12), new THREE.MeshStandardMaterial({ color: 0x1e293b }));
+        chairBack.position.set(0, 1.05, 0.38);
+        chairGroup.add(chairBack);
+
+        // Второй стул для Темура (для катки в PUBG Mobile)
+        const chair2Group = new THREE.Group();
+        chair2Group.position.set(-2.3, 0, 1.85);
+        interiorGroup.add(chair2Group);
+        const chair2Seat = new THREE.Mesh(new THREE.BoxGeometry(0.8, 0.14, 0.8), new THREE.MeshStandardMaterial({ color: 0x334155 }));
+        chair2Seat.position.y = 0.6;
+        chair2Group.add(chair2Seat);
+        const chair2Base = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.08, 0.6, 10), new THREE.MeshStandardMaterial({ color: 0x475569 }));
+        chair2Base.position.y = 0.3;
+        chair2Group.add(chair2Base);
+
+        // Унитаз и раковина в санузле (справа)
+        const toiletGroup = new THREE.Group();
+        toiletGroup.position.set(7.2, 0, -0.45);
+        interiorGroup.add(toiletGroup);
+
+        const porcelainMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.2, metalness: 0.1 });
+        const toiletPedestal = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.28, 0.58, 16), porcelainMat);
+        toiletPedestal.position.y = 0.29;
+        toiletGroup.add(toiletPedestal);
+
+        const toiletBowl = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.32, 0.28, 16), porcelainMat);
+        toiletBowl.position.set(-0.08, 0.65, 0);
+        toiletGroup.add(toiletBowl);
+
+        const toiletWater = new THREE.Mesh(
+            new THREE.CylinderGeometry(0.32, 0.32, 0.04, 16),
+            new THREE.MeshStandardMaterial({ color: 0x38bdf8, roughness: 0.15 })
+        );
+        toiletWater.position.set(-0.08, 0.76, 0);
+        toiletGroup.add(toiletWater);
+
+        const toiletTank = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.72, 0.68), porcelainMat);
+        toiletTank.position.set(0.32, 1.05, 0);
+        toiletGroup.add(toiletTank);
+
+        // ==========================================
+        // 3. ДЕТАЛИЗИРОВАННАЯ 3D-МОДЕЛЬ САЛЫКОВА АЗАМАТА (~100 КГ, ОРАНЖЕВЫЙ ЖИЛЕТ)
+        // ==========================================
+        const azamatGroup = new THREE.Group();
+        interiorGroup.add(azamatGroup);
+
+        const coverallsMat = new THREE.MeshStandardMaterial({ color: 0x7dd3fc, roughness: 0.65 }); // Голубой комбинезон
+        const vestMat = new THREE.MeshStandardMaterial({ color: 0xf97316, roughness: 0.45 }); // Яркий оранжевый жилет
+        const stripeMat = new THREE.MeshStandardMaterial({ color: 0xfef08a, emissive: 0xfacc15, emissiveIntensity: 0.25 });
+        const skinMat = new THREE.MeshStandardMaterial({ color: 0xf1c27d, roughness: 0.55 });
+        const hairMat = new THREE.MeshStandardMaterial({ color: 0x18181b, roughness: 0.8 });
+        const bootMat = new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.7 });
+
+        // Ноги (плотные, в голубом комбинезоне и рабочих ботинках)
+        function createAzamatLeg() {
+            const legPivot = new THREE.Group();
+            const thigh = new THREE.Mesh(new THREE.CylinderGeometry(0.19, 0.16, 0.96, 14), coverallsMat);
+            thigh.position.y = -0.48;
+            thigh.castShadow = true;
+            legPivot.add(thigh);
+
+            const boot = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.2, 0.42), bootMat);
+            boot.position.set(0, -0.96, 0.08);
+            boot.castShadow = true;
+            legPivot.add(boot);
+            return legPivot;
+        }
+
+        const leftLeg = createAzamatLeg();
+        const rightLeg = createAzamatLeg();
+        azamatGroup.add(leftLeg, rightLeg);
+
+        // Верхняя часть тела с пивотом в поясе
+        const upperBodyPivot = new THREE.Group();
+        azamatGroup.add(upperBodyPivot);
+
+        // Плотное туловище (~100 кг) в комбинезоне
+        const torso = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.46, 0.98, 18), coverallsMat);
+        torso.scale.set(1.12, 1, 1.18);
+        torso.position.y = 0.48;
+        torso.castShadow = true;
+        upperBodyPivot.add(torso);
+
+        // Выраженный живот (~100 кг)
+        const belly = new THREE.Mesh(new THREE.SphereGeometry(0.46, 18, 16), coverallsMat);
+        belly.scale.set(1.06, 0.95, 1.15);
+        belly.position.set(0, 0.36, 0.14);
+        upperBodyPivot.add(belly);
+
+        // Оранжевый сигнальный жилет поверх комбинезона
+        const vest = new THREE.Mesh(new THREE.CylinderGeometry(0.44, 0.48, 0.86, 18), vestMat);
+        vest.scale.set(1.14, 1, 1.21);
+        vest.position.y = 0.49;
+        upperBodyPivot.add(vest);
+
+        const vestBelly = new THREE.Mesh(new THREE.SphereGeometry(0.47, 18, 16), vestMat);
+        vestBelly.scale.set(1.07, 0.92, 1.16);
+        vestBelly.position.set(0, 0.36, 0.15);
+        upperBodyPivot.add(vestBelly);
+
+        // Светоотражающие полосы на жилете
+        [0.28, 0.56].forEach(sy => {
+            const stripe = new THREE.Mesh(new THREE.CylinderGeometry(0.47, 0.48, 0.08, 18), stripeMat);
+            stripe.scale.set(1.15, 1, 1.22);
+            stripe.position.y = sy;
+            upperBodyPivot.add(stripe);
+        });
+
+        // Голова, лицо и тёмная причёска
+        const headGroup = new THREE.Group();
+        headGroup.position.set(0, 1.24, 0.04);
+        upperBodyPivot.add(headGroup);
+
+        const neck = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.18, 0.2, 12), skinMat);
+        neck.position.y = -0.22;
+        headGroup.add(neck);
+
+        const headMesh = new THREE.Mesh(new THREE.SphereGeometry(0.27, 18, 18), skinMat);
+        headMesh.scale.set(0.96, 1.08, 1.02);
+        headMesh.castShadow = true;
+        headGroup.add(headMesh);
+
+        const hairCap = new THREE.Mesh(new THREE.SphereGeometry(0.28, 18, 14, 0, Math.PI * 2, 0, Math.PI * 0.55), hairMat);
+        hairCap.position.set(0, 0.04, -0.02);
+        headGroup.add(hairCap);
+
+        // Глаза
+        [-0.09, 0.09].forEach(ex => {
+            const eye = new THREE.Mesh(new THREE.SphereGeometry(0.032, 8, 8), hairMat);
+            eye.position.set(ex, 0.03, 0.25);
+            headGroup.add(eye);
+        });
+
+        // Сигарета Контрабанда (появится после сделки с Темуром)
+        const cigaretteMesh = new THREE.Mesh(
+            new THREE.CylinderGeometry(0.015, 0.015, 0.16, 8),
+            new THREE.MeshStandardMaterial({ color: 0xffffff })
+        );
+        cigaretteMesh.rotation.x = Math.PI / 2;
+        cigaretteMesh.position.set(0.05, -0.09, 0.32);
+        cigaretteMesh.visible = false;
+        headGroup.add(cigaretteMesh);
+
+        // Левая рука
+        const leftArm = new THREE.Group();
+        leftArm.position.set(-0.56, 0.88, 0);
+        const leftSleeve = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.12, 0.72, 12), coverallsMat);
+        leftSleeve.position.y = -0.34;
+        leftArm.add(leftSleeve);
+        const leftHand = new THREE.Mesh(new THREE.SphereGeometry(0.11, 10, 10), skinMat);
+        leftHand.position.y = -0.72;
+        leftArm.add(leftHand);
+        upperBodyPivot.add(leftArm);
+
+        // Правая рука (держит стаканчик для анализа, деньги или телефон)
+        const rightArmPivot = new THREE.Group();
+        rightArmPivot.position.set(0.56, 0.88, 0);
+        const rightSleeve = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.12, 0.72, 12), coverallsMat);
+        rightSleeve.position.y = -0.34;
+        rightArmPivot.add(rightSleeve);
+        const rightHand = new THREE.Mesh(new THREE.SphereGeometry(0.11, 10, 10), skinMat);
+        rightHand.position.y = -0.72;
+        rightArmPivot.add(rightHand);
+        upperBodyPivot.add(rightArmPivot);
+
+        // Стаканчик для анализа и струя в туалете
+        const sampleCupGroup = new THREE.Group();
+        sampleCupGroup.position.set(0, -0.76, 0.14);
+        sampleCupGroup.visible = false;
+        rightArmPivot.add(sampleCupGroup);
+
+        const cupMesh = new THREE.Mesh(
+            new THREE.CylinderGeometry(0.11, 0.085, 0.26, 16, 1, true),
+            new THREE.MeshStandardMaterial({ color: 0xffffff, transparent: true, opacity: 0.65, side: THREE.DoubleSide })
+        );
+        sampleCupGroup.add(cupMesh);
+
+        const cupLiquid = new THREE.Mesh(
+            new THREE.CylinderGeometry(0.095, 0.08, 0.22, 16),
+            new THREE.MeshStandardMaterial({ color: 0xfacc15, emissive: 0xca8a04, emissiveIntensity: 0.35 })
+        );
+        cupLiquid.position.y = -0.12;
+        sampleCupGroup.add(cupLiquid);
+
+        const peeStream = new THREE.Mesh(
+            new THREE.CylinderGeometry(0.018, 0.022, 0.78, 8),
+            new THREE.MeshStandardMaterial({ color: 0xfde047, emissive: 0xeab308, emissiveIntensity: 0.4, transparent: true, opacity: 0.88 })
+        );
+        peeStream.position.set(0, 0.45, 0.42);
+        peeStream.rotation.x = 0.28;
+        peeStream.visible = false;
+        azamatGroup.add(peeStream);
+
+        // Пачка денег для Темура
+        const cashStack = new THREE.Mesh(
+            new THREE.BoxGeometry(0.24, 0.07, 0.14),
+            new THREE.MeshStandardMaterial({ color: 0x16a34a })
+        );
+        cashStack.position.set(0, -0.76, 0.15);
+        cashStack.visible = false;
+        rightArmPivot.add(cashStack);
+
+        // Смартфон Азамата для PUBG Mobile
+        const azamatPhone = new THREE.Mesh(
+            new THREE.BoxGeometry(0.28, 0.03, 0.16),
+            new THREE.MeshStandardMaterial({ color: 0x22c55e, emissive: 0x15803d, emissiveIntensity: 0.75 })
+        );
+        azamatPhone.position.set(-0.25, -0.75, 0.22);
+        azamatPhone.rotation.x = -0.5;
+        azamatPhone.visible = false;
+        rightArmPivot.add(azamatPhone);
+
+        // Кристалл индикатора над Азаматом
+        const charCrystal = new THREE.Mesh(
+            new THREE.OctahedronGeometry(0.32, 0),
+            new THREE.MeshStandardMaterial({ color: 0xf59e0b, emissive: 0xd97706, emissiveIntensity: 0.65 })
+        );
+        charCrystal.position.set(0, 2.65, 0);
+        azamatGroup.add(charCrystal);
+
+        // ==========================================
+        // 4. ТЕМУР, МАШИНА И ЧЕМОДАН (IQOS / КОНТРАБАНДА)
+        // ==========================================
+        const temurCarGroup = new THREE.Group();
+        temurCarGroup.visible = false;
+        interiorGroup.add(temurCarGroup);
+
+        const carBody = new THREE.Mesh(
+            new THREE.BoxGeometry(4.4, 1.05, 2.05),
+            new THREE.MeshStandardMaterial({ color: 0x0f172a, metalness: 0.65, roughness: 0.25 })
+        );
+        carBody.position.y = 0.72;
+        temurCarGroup.add(carBody);
+
+        const carCabin = new THREE.Mesh(
+            new THREE.BoxGeometry(2.3, 0.75, 1.85),
+            new THREE.MeshStandardMaterial({ color: 0x1e293b, metalness: 0.5, roughness: 0.3 })
+        );
+        carCabin.position.set(-0.2, 1.55, 0);
+        temurCarGroup.add(carCabin);
+
+        [[-1.4, -1.0], [1.4, -1.0], [-1.4, 1.0], [1.4, 1.0]].forEach(([wx, wz]) => {
+            const wheel = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.42, 0.26, 14), bootMat);
+            wheel.rotation.x = Math.PI / 2;
+            wheel.position.set(wx, 0.42, wz);
+            temurCarGroup.add(wheel);
+        });
+
+        // Персонаж Темур
+        const temurGroup = new THREE.Group();
+        temurGroup.visible = false;
+        interiorGroup.add(temurGroup);
+
+        const temurSuitMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.5 });
+        const temurLeftLeg = new THREE.Mesh(new THREE.CylinderGeometry(0.13, 0.11, 0.92, 12), temurSuitMat);
+        temurLeftLeg.position.set(-0.18, 0.46, 0);
+        const temurRightLeg = new THREE.Mesh(new THREE.CylinderGeometry(0.13, 0.11, 0.92, 12), temurSuitMat);
+        temurRightLeg.position.set(0.18, 0.46, 0);
+        temurGroup.add(temurLeftLeg, temurRightLeg);
+
+        const temurTorso = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.28, 0.95, 14), temurSuitMat);
+        temurTorso.position.y = 1.38;
+        temurGroup.add(temurTorso);
+
+        const temurHead = new THREE.Mesh(new THREE.SphereGeometry(0.24, 14, 14), skinMat);
+        temurHead.position.y = 2.08;
+        temurGroup.add(temurHead);
+
+        const temurPhone = new THREE.Mesh(
+            new THREE.BoxGeometry(0.26, 0.03, 0.15),
+            new THREE.MeshStandardMaterial({ color: 0x38bdf8, emissive: 0x0284c7, emissiveIntensity: 0.75 })
+        );
+        temurPhone.position.set(0, 1.25, 0.42);
+        temurPhone.rotation.x = -0.5;
+        temurPhone.visible = false;
+        temurGroup.add(temurPhone);
+
+        // Чемодан Темура с выбором
+        const briefcaseGroup = new THREE.Group();
+        temurGroup.add(briefcaseGroup);
+
+        const caseBottom = new THREE.Mesh(
+            new THREE.BoxGeometry(0.66, 0.18, 0.46),
+            new THREE.MeshStandardMaterial({ color: 0x78350f, metalness: 0.35, roughness: 0.4 })
+        );
+        briefcaseGroup.add(caseBottom);
+
+        const caseLid = new THREE.Mesh(
+            new THREE.BoxGeometry(0.66, 0.08, 0.46),
+            new THREE.MeshStandardMaterial({ color: 0x92400e, metalness: 0.35, roughness: 0.4 })
+        );
+        briefcaseGroup.add(caseLid);
+
+        const iqosPack = new THREE.Mesh(
+            new THREE.BoxGeometry(0.2, 0.08, 0.26),
+            new THREE.MeshStandardMaterial({ color: 0x38bdf8 })
+        );
+        iqosPack.position.set(-0.16, 0.12, 0);
+        iqosPack.visible = false;
+        briefcaseGroup.add(iqosPack);
+
+        const contrabandPack = new THREE.Mesh(
+            new THREE.BoxGeometry(0.22, 0.09, 0.28),
+            new THREE.MeshStandardMaterial({ color: 0xdc2626, emissive: 0x991b1b, emissiveIntensity: 0.35 })
+        );
+        contrabandPack.position.set(0.16, 0.12, 0);
+        contrabandPack.visible = false;
+        briefcaseGroup.add(contrabandPack);
+
+        // ==========================================
+        // УПРАВЛЕНИЕ КАМЕРОЙ (ОРБИТА + ПЛАВНЫЕ ПЕРЕЛЕТЫ + МОБИЛЬНЫЙ ПОРТРЕТНЫЙ ЗУМ)
+        // ==========================================
+        function getPortraitZoomMultiplier() {
+            const aspect = window.innerWidth / window.innerHeight;
+            return aspect < 0.85 ? Math.min(2.15, 1.15 / Math.max(0.42, aspect)) : 1.0;
+        }
+
+        const camState = {
+            theta: 0.25,
+            phi: 1.05,
+            radius: 34,
+            target: new THREE.Vector3(0, 1.5, 0),
+            goalTheta: 0.25,
+            goalPhi: 1.05,
+            goalRadius: 34,
+            goalTarget: new THREE.Vector3(0, 1.5, 0)
+        };
+
+        let isDragging = false;
+        let prevMouse = { x: 0, y: 0 };
+        let initialPinchDist = null;
+        let initialPinchRadius = 22;
+
+        renderer.domElement.addEventListener('mousedown', (e) => {
+            isDragging = true;
+            prevMouse = { x: e.clientX, y: e.clientY };
+        });
+
+        window.addEventListener('mouseup', () => {
+            isDragging = false;
+        });
+
+        window.addEventListener('mousemove', (e) => {
+            if (!isDragging) return;
+            const dx = e.clientX - prevMouse.x;
+            const dy = e.clientY - prevMouse.y;
+            prevMouse = { x: e.clientX, y: e.clientY };
+            camState.goalTheta -= dx * 0.0065;
+            camState.goalPhi = Math.max(0.32, Math.min(1.42, camState.goalPhi - dy * 0.0055));
+        });
+
+        renderer.domElement.addEventListener('wheel', (e) => {
+            e.preventDefault();
+            camState.goalRadius = Math.max(8, Math.min(55, camState.goalRadius + e.deltaY * 0.015));
+        }, { passive: false });
+
+        renderer.domElement.addEventListener('touchstart', (e) => {
+            if (e.touches.length === 1) {
+                isDragging = true;
+                prevMouse = { x: e.touches[0].clientX, y: e.touches[0].clientY };
+            } else if (e.touches.length === 2) {
+                isDragging = false;
+                const dx = e.touches[0].clientX - e.touches[1].clientX;
+                const dy = e.touches[0].clientY - e.touches[1].clientY;
+                initialPinchDist = Math.hypot(dx, dy);
+                initialPinchRadius = camState.goalRadius;
+            }
+        }, { passive: true });
+
+        renderer.domElement.addEventListener('touchmove', (e) => {
+            if (e.touches.length === 1 && isDragging) {
+                const dx = e.touches[0].clientX - prevMouse.x;
+                const dy = e.touches[0].clientY - prevMouse.y;
+                prevMouse = { x: e.touches[0].clientX, y: e.touches[0].clientY };
+                camState.goalTheta -= dx * 0.007;
+                camState.goalPhi = Math.max(0.32, Math.min(1.42, camState.goalPhi - dy * 0.006));
+            } else if (e.touches.length === 2 && initialPinchDist) {
+                const dx = e.touches[0].clientX - e.touches[1].clientX;
+                const dy = e.touches[0].clientY - e.touches[1].clientY;
+                const dist = Math.hypot(dx, dy);
+                const ratio = initialPinchDist / Math.max(10, dist);
+                camState.goalRadius = Math.max(8, Math.min(55, initialPinchRadius * ratio));
+            }
+        }, { passive: true });
+
+        renderer.domElement.addEventListener('touchend', () => {
+            isDragging = false;
+            initialPinchDist = null;
+        });
+
+        // Клик по 3D объектам (Raycaster)
+        const raycaster = new THREE.Raycaster();
+        const pointer = new THREE.Vector2();
+        let downPos = { x: 0, y: 0 };
+
+        renderer.domElement.addEventListener('pointerdown', (e) => {
+            downPos = { x: e.clientX, y: e.clientY };
+        });
+
+        renderer.domElement.addEventListener('pointerup', (e) => {
+            const dist = Math.hypot(e.clientX - downPos.x, e.clientY - downPos.y);
+            if (dist > 8) return; // Это было вращение камеры
+
+            pointer.x = (e.clientX / window.innerWidth) * 2 - 1;
+            pointer.y = -(e.clientY / window.innerHeight) * 2 + 1;
+            raycaster.setFromCamera(pointer, camera);
+
+            if (currentMode === 'EXTERIOR') {
+                const hits = raycaster.intersectObjects(targetBarrackGroup.children, true);
+                if (hits.length > 0) switchToInterior();
+            } else if (currentMode === 'INTERIOR') {
+                const hits = raycaster.intersectObjects(azamatGroup.children, true);
+                if (hits.length > 0) onCharacterClicked();
+            }
+        });
+
+        // ==========================================
+        // ЛОГИКА СЦЕНАРИЯ И СОСТОЯНИЙ
+        // ==========================================
+        let currentMode = 'EXTERIOR'; // 'EXTERIOR' | 'INTERIOR'
+        let simState = 'SLEEPING';
+        // 'SLEEPING' -> 'WAKING' -> 'WALKING_TO_TOILET' -> 'PEEING' -> 'RETURNING_FROM_TOILET'
+        // -> 'WANT_SMOKE' -> 'TEMUR_ARRIVING' -> 'BRIEFCASE_OPEN' -> 'PAYING_DEAL' -> 'WALKING_TO_PUBG' -> 'PLAYING_PUBG'
+        let stateTimer = 0;
+        let timeScale = 1;
+        let shiftMinutes = 14 * 60 + 35;
+
+        const POS_CHAIR = new THREE.Vector3(-4.5, 0, 1.55);
+        const POS_DOORWAY = new THREE.Vector3(4.0, 0, 0.35);
+        const POS_TOILET = new THREE.Vector3(6.45, 0, -0.45);
+        const POS_MEETING_AZAMAT = new THREE.Vector3(0.4, 0, 1.8);
+        const POS_MEETING_TEMUR = new THREE.Vector3(1.75, 0, 1.8);
+        const POS_TEMUR_CHAIR = new THREE.Vector3(-2.3, 0, 1.55);
+
+        function showToast(msg) {
+            const toast = document.getElementById('toast-msg');
+            toast.textContent = msg;
+            toast.classList.remove('opacity-0', 'translate-y-4');
+            clearTimeout(toast._t);
+            toast._t = setTimeout(() => {
+                toast.classList.add('opacity-0', 'translate-y-4');
+            }, 3000);
+        }
+
+        function setTimeScale(scale) {
+            timeScale = scale;
+            [0, 1, 2].forEach(s => {
+                const btn = document.getElementById(`spd-${s}`);
+                if (s === scale) {
+                    btn.className = 'w-7 h-7 sm:w-8 sm:h-8 rounded-full flex items-center justify-center bg-emerald-500 text-white font-black text-xs shadow cursor-pointer';
+                } else {
+                    btn.className = 'w-7 h-7 sm:w-8 sm:h-8 rounded-full flex items-center justify-center text-slate-600 hover:bg-slate-200 font-black text-xs cursor-pointer';
+                }
+            });
+            playTone(440 + scale * 110, 0.08);
+        }
+
+        function switchToInterior() {
+            currentMode = 'INTERIOR';
+            exteriorGroup.visible = false;
+            interiorGroup.visible = true;
+
+            document.getElementById('building-3d-label').classList.add('hidden');
+            document.getElementById('azamat-3d-label').classList.remove('hidden');
+            document.getElementById('back-to-plant-btn').classList.remove('hidden');
+            document.getElementById('header-subtitle').textContent = 'Пост контроля прокалки №3 • Разрез';
+
+            camState.goalTheta = 0.08;
+            camState.goalPhi = 1.12;
+            camState.goalRadius = 17.5 * getPortraitZoomMultiplier();
+            camState.goalTarget.set(0.4, 1.3, 0.2);
+
+            resetCharacterScene();
+            playTone(580, 0.14);
+        }
+
+        function switchToExterior(e) {
+            if (e) e.stopPropagation();
+            currentMode = 'EXTERIOR';
+            exteriorGroup.visible = true;
+            interiorGroup.visible = false;
+
+            document.getElementById('building-3d-label').classList.remove('hidden');
+            document.getElementById('azamat-3d-label').classList.add('hidden');
+            document.getElementById('temur-3d-label').classList.add('hidden');
+            document.getElementById('back-to-plant-btn').classList.add('hidden');
+            document.getElementById('right-results-panel').classList.add('hidden');
+            document.getElementById('briefcase-choice-panel').classList.add('hidden');
+
+            document.getElementById('header-subtitle').textContent = 'Установка прокалки кокса • 3D';
+            document.getElementById('guide-text').textContent = 'Нажмите на подсвеченный барак «Пост контроля прокалки №3», чтобы заглянуть внутрь';
+
+            camState.goalTheta = 0.25;
+            camState.goalPhi = 1.05;
+            camState.goalRadius = 34 * getPortraitZoomMultiplier();
+            camState.goalTarget.set(0, 1.5, 0);
+
+            playTone(420, 0.14);
+        }
+
+        function resetCharacterScene(e) {
+            if (e) e.stopPropagation();
+            simState = 'SLEEPING';
+            stateTimer = 0;
+
+            // Сброс позиции и позы Азамата (сидит и спит за рабочим столом)
+            azamatGroup.position.copy(POS_CHAIR);
+            azamatGroup.rotation.set(0, Math.PI, 0);
+            leftLeg.position.set(-0.22, 0.62, 0);
+            rightLeg.position.set(0.22, 0.62, 0);
+            leftLeg.rotation.set(-Math.PI / 2, 0, 0);
+            rightLeg.rotation.set(-Math.PI / 2, 0, 0);
+            upperBodyPivot.position.set(0, 0.62, 0);
+            upperBodyPivot.rotation.set(0.32, 0, 0);
+            headGroup.rotation.set(0.35, 0, 0.12);
+            leftArm.rotation.set(-0.6, 0, 0);
+            rightArmPivot.rotation.set(-0.6, 0, 0);
+
+            sampleCupGroup.visible = false;
+            cupLiquid.scale.y = 0.05;
+            peeStream.visible = false;
+            cigaretteMesh.visible = false;
+            cashStack.visible = false;
+            azamatPhone.visible = false;
+            charCrystal.material.color.setHex(0xf59e0b);
+
+            // Скрываем Темура и машину
+            temurCarGroup.visible = false;
+            temurGroup.visible = false;
+            temurPhone.visible = false;
+            briefcaseGroup.visible = false;
+            iqosPack.visible = false;
+            contrabandPack.visible = false;
+            caseLid.rotation.x = 0;
+
+            // Сброс UI (алкоголь скрыт до завершения туалета!)
+            document.getElementById('right-results-panel').classList.add('hidden');
+            document.getElementById('briefcase-choice-panel').classList.add('hidden');
+            document.getElementById('temur-3d-label').classList.add('hidden');
+
+            document.getElementById('portrait-alcohol-text').classList.add('hidden');
+            document.getElementById('portrait-pending-text').classList.remove('hidden');
+            document.getElementById('portrait-pending-text').textContent = 'Анализ: ожидает проверки';
+            document.getElementById('portrait-thought').textContent = '💤';
+            document.getElementById('portrait-action-text').textContent = 'Спит на посту прокалки';
+            document.getElementById('portrait-status-dot').className = 'absolute -bottom-0.5 -right-0.5 w-3.5 h-3.5 sm:w-4 sm:h-4 rounded-full bg-amber-400 border-2 border-white';
+
+            document.getElementById('azamat-sub-status').textContent = '💤 Спит на посту (нажмите)';
+            document.getElementById('guide-text').textContent = 'Нажмите на Салыкова Азамата за столом, чтобы разбудить и отправить на анализ';
+        }
+
+        function onCharacterClicked() {
+            if (currentMode !== 'INTERIOR') return;
+            if (simState !== 'SLEEPING') {
+                showToast('Салыков Азамат уже выполняет действие!');
+                return;
+            }
+            simState = 'WAKING';
+            stateTimer = 0;
+            playTone(523.25, 0.12, 'triangle', 0);
+            playTone(659.25, 0.16, 'triangle', 0.11);
+
+            document.getElementById('portrait-thought').textContent = '😳';
+            document.getElementById('portrait-action-text').textContent = 'Просыпается и берёт стаканчик...';
+            document.getElementById('azamat-sub-status').textContent = '😳 Проснулся! Идёт сдавать анализ';
+            document.getElementById('guide-text').textContent = 'Азамат проснулся и направляется в санузел со стаканчиком...';
+            charCrystal.material.color.setHex(0x10b981);
+        }
+
+        function moveCharacterToward(group, targetPos, speed, dt, walkPhase) {
+            const dx = targetPos.x - group.position.x;
+            const dz = targetPos.z - group.position.z;
+            const dist = Math.hypot(dx, dz);
+            if (dist < 0.08) {
+                group.position.x = targetPos.x;
+                group.position.z = targetPos.z;
+                return true;
+            }
+            const step = Math.min(dist, speed * dt);
+            group.position.x += (dx / dist) * step;
+            group.position.z += (dz / dist) * step;
+            const targetAngle = Math.atan2(dx, dz);
+            group.rotation.y = targetAngle;
+
+            if (group === azamatGroup) {
+                leftLeg.rotation.x = Math.sin(walkPhase) * 0.52;
+                rightLeg.rotation.x = -Math.sin(walkPhase) * 0.52;
+                leftArm.rotation.x = -Math.sin(walkPhase) * 0.35;
+                upperBodyPivot.position.y = 0.96 + Math.abs(Math.cos(walkPhase)) * 0.04;
+            } else if (group === temurGroup) {
+                temurLeftLeg.rotation.x = Math.sin(walkPhase) * 0.55;
+                temurRightLeg.rotation.x = -Math.sin(walkPhase) * 0.55;
+            }
+            return false;
+        }
+
+        function setAzamatStandingPose() {
+            leftLeg.position.set(-0.22, 0.96, 0);
+            rightLeg.position.set(0.22, 0.96, 0);
+            leftLeg.rotation.set(0, 0, 0);
+            rightLeg.rotation.set(0, 0, 0);
+            upperBodyPivot.position.set(0, 0.96, 0);
+            upperBodyPivot.rotation.set(0, 0, 0);
+            headGroup.rotation.set(0, 0, 0);
+        }
+
+        function setPersonSittingPose(isAzamat) {
+            if (isAzamat) {
+                leftLeg.position.set(-0.22, 0.62, 0);
+                rightLeg.position.set(0.22, 0.62, 0);
+                leftLeg.rotation.set(-Math.PI / 2, 0, 0);
+                rightLeg.rotation.set(-Math.PI / 2, 0, 0);
+                upperBodyPivot.position.set(0, 0.62, 0);
+                upperBodyPivot.rotation.set(0.08, 0, 0);
+                headGroup.rotation.set(0.22, 0, 0);
+            } else {
+                temurLeftLeg.position.set(-0.18, 0.35, 0.25);
+                temurRightLeg.position.set(0.18, 0.35, 0.25);
+                temurLeftLeg.rotation.set(-Math.PI / 2, 0, 0);
+                temurRightLeg.rotation.set(-Math.PI / 2, 0, 0);
+            }
+        }
+
+        // Проекция 3D координат в экранные координаты
+        const projVec = new THREE.Vector3();
+        function update3DLabel(elId, worldPos) {
+            const el = document.getElementById(elId);
+            if (!el || el.classList.contains('hidden')) return;
+            projVec.copy(worldPos).project(camera);
+            const x = (projVec.x * 0.5 + 0.5) * window.innerWidth;
+            const y = (-projVec.y * 0.5 + 0.5) * window.innerHeight;
+            const clampedX = Math.max(85, Math.min(window.innerWidth - 85, x));
+            const clampedY = Math.max(92, Math.min(window.innerHeight - 115, y));
+            el.style.left = `${clampedX}px`;
+            el.style.top = `${clampedY}px`;
+        }
+
+        // ==========================================
+        // ГЛАВНЫЙ ЦИКЛ АНИМАЦИИ
+        // ==========================================
+        const clock = new THREE.Clock();
+        let walkCycle = 0;
+
+        function animate() {
+            requestAnimationFrame(animate);
+            const rawDt = Math.min(clock.getDelta(), 0.05);
+            const dt = rawDt * timeScale;
+            const elapsed = clock.getElapsedTime();
+
+            // Плавное движение камеры
+            camState.theta += (camState.goalTheta - camState.theta) * 0.09;
+            camState.phi += (camState.goalPhi - camState.phi) * 0.09;
+            camState.radius += (camState.goalRadius - camState.radius) * 0.09;
+            camState.target.lerp(camState.goalTarget, 0.09);
+
+            camera.position.x = camState.target.x + camState.radius * Math.sin(camState.phi) * Math.sin(camState.theta);
+            camera.position.y = camState.target.y + camState.radius * Math.cos(camState.phi);
+            camera.position.z = camState.target.z + camState.radius * Math.sin(camState.phi) * Math.cos(camState.theta);
+            camera.lookAt(camState.target);
+
+            // Анимация завода УПНК
+            if (dt > 0) {
+                shiftMinutes += dt * 0.35;
+                const hrs = Math.floor(shiftMinutes / 60) % 24;
+                const mins = Math.floor(shiftMinutes % 60);
+                document.getElementById('plant-clock').textContent = `Смена 1 • ${String(hrs).padStart(2, '0')}:${String(mins).padStart(2, '0')}`;
+
+                rotaryKilns.forEach(k => { k.rotation.x += dt * 0.45; });
+                extCrystal.rotation.y += dt * 1.8;
+                extCrystal.position.y = 6.8 + Math.sin(elapsed * 3) * 0.25;
+
+                smokeParticles.forEach((sp, idx) => {
+                    sp.position.y += dt * 1.4;
+                    sp.position.x += dt * 0.35;
+                    if (sp.position.y > 22) {
+                        sp.position.y = 11 + (idx % 2) * 0.5;
+                        sp.position.x = -14.2 + (Math.random() - 0.5) * 0.8;
+                    }
+                });
+
+                cokeChunks.forEach(c => {
+                    c.position.x += dt * 1.3;
+                    if (c.position.x > -0.8) c.position.x = -7.3;
+                });
+
+                if (Math.random() < 0.03) {
+                    document.getElementById('kiln-temp').textContent = `1 ${280 + Math.floor(Math.random() * 14)}`;
+                }
+            }
+
+            // Сценарий внутри поста контроля УПНК
+            if (currentMode === 'INTERIOR' && dt > 0) {
+                stateTimer += dt;
+                walkCycle += dt * 8.5;
+                charCrystal.rotation.y += dt * 2.2;
+
+                if (simState === 'SLEEPING') {
+                    upperBodyPivot.rotation.x = 0.32 + Math.sin(elapsed * 2.2) * 0.03;
+                } else if (simState === 'WAKING') {
+                    const p = Math.min(1, stateTimer / 1.1);
+                    setAzamatStandingPose();
+                    sampleCupGroup.visible = true;
+                    rightArmPivot.rotation.x = -0.85 * p;
+                    if (p >= 1) {
+                        simState = 'WALKING_TO_TOILET';
+                        stateTimer = 0;
+                        camState.goalTarget.set(2.5, 1.3, 0);
+                        document.getElementById('portrait-thought').textContent = '🥤';
+                        document.getElementById('portrait-action-text').textContent = 'Идёт в санузел со стаканчиком';
+                    }
+                } else if (simState === 'WALKING_TO_TOILET') {
+                    rightArmPivot.rotation.x = -0.85;
+                    const wp = azamatGroup.position.x < 3.8 ? POS_DOORWAY : POS_TOILET;
+                    const arrived = moveCharacterToward(azamatGroup, wp, 3.1, dt, walkCycle);
+                    if (arrived && wp === POS_TOILET) {
+                        simState = 'PEEING';
+                        stateTimer = 0;
+                        leftLeg.rotation.x = 0;
+                        rightLeg.rotation.x = 0;
+                        azamatGroup.rotation.y = Math.PI / 2;
+                        peeStream.visible = true;
+                        playStreamAudio(3.0);
+
+                        document.getElementById('portrait-thought').textContent = '🧪';
+                        document.getElementById('portrait-action-text').textContent = 'Сдаёт анализ в стаканчик...';
+                        document.getElementById('azamat-sub-status').textContent = '🧪 Наполняет стаканчик (74%)';
+                        document.getElementById('guide-text').textContent = 'Салыков Азамат сдаёт анализ в стаканчик в санузле...';
+                    }
+                } else if (simState === 'PEEING') {
+                    const p = Math.min(1, stateTimer / 3.2);
+                    cupLiquid.scale.y = Math.max(0.05, p);
+                    cupLiquid.position.y = -0.12 + p * 0.11;
+                    peeStream.scale.x = 0.85 + Math.sin(elapsed * 25) * 0.2;
+
+                    if (p >= 1) {
+                        peeStream.visible = false;
+                        simState = 'RETURNING_FROM_TOILET';
+                        stateTimer = 0;
+                        playTone(523, 0.12, 'sine', 0);
+                        playTone(784, 0.2, 'sine', 0.12);
+
+                        // Показываем 74% спирта в левом портрете и в правой карточке
+                        document.getElementById('portrait-pending-text').classList.add('hidden');
+                        document.getElementById('portrait-alcohol-text').classList.remove('hidden');
+                        document.getElementById('portrait-status-dot').className = 'absolute -bottom-0.5 -right-0.5 w-3.5 h-3.5 sm:w-4 sm:h-4 rounded-full bg-red-500 border-2 border-white';
+                        document.getElementById('right-results-panel').classList.remove('hidden');
+
+                        document.getElementById('portrait-thought').textContent = '🚬❓';
+                        document.getElementById('portrait-action-text').textContent = 'Захотел покурить, сигарет нет!';
+                        document.getElementById('azamat-sub-status').textContent = '🚬 Хочет курить (сигарет нет)';
+                        document.getElementById('guide-text').textContent = 'Анализ готов (74% спирта)! Азамат захотел покурить, но сигарет нет — едет Темур!';
+                    }
+                } else if (simState === 'RETURNING_FROM_TOILET') {
+                    const wp = azamatGroup.position.x > 4.1 ? POS_DOORWAY : POS_MEETING_AZAMAT;
+                    const arrived = moveCharacterToward(azamatGroup, wp, 3.0, dt, walkCycle);
+                    if (arrived && wp === POS_MEETING_AZAMAT) {
+                        leftLeg.rotation.x = 0;
+                        rightLeg.rotation.x = 0;
+                        sampleCupGroup.visible = false;
+                        rightArmPivot.rotation.x = 0;
+                        azamatGroup.rotation.y = Math.PI / 2;
+
+                        simState = 'TEMUR_ARRIVING';
+                        stateTimer = 0;
+                        temurCarGroup.visible = true;
+                        temurCarGroup.position.set(14, 0, 5.2);
+                        camState.goalTarget.set(1.2, 1.3, 1.5);
+                        document.getElementById('extra-story-status').textContent = '🚗 Приезжает Темур с кейсом...';
+                    }
+                } else if (simState === 'TEMUR_ARRIVING') {
+                    if (temurCarGroup.position.x > 3.2) {
+                        temurCarGroup.position.x -= dt * 7.5;
+                    } else {
+                        temurGroup.visible = true;
+                        if (stateTimer < 1.2) {
+                            temurGroup.position.set(3.2, 0, 3.8);
+                        }
+                        document.getElementById('temur-3d-label').classList.remove('hidden');
+                        const arrived = moveCharacterToward(temurGroup, POS_MEETING_TEMUR, 2.8, dt, walkCycle);
+                        if (arrived) {
+                            temurLeftLeg.rotation.x = 0;
+                            temurRightLeg.rotation.x = 0;
+                            temurGroup.rotation.y = -Math.PI / 2;
+
+                            simState = 'BRIEFCASE_OPEN';
+                            stateTimer = 0;
+                            briefcaseGroup.visible = true;
+                            briefcaseGroup.position.set(-0.65, 0.35, 0);
+                            iqosPack.visible = true;
+                            contrabandPack.visible = true;
+                            cashStack.visible = true;
+                            rightArmPivot.rotation.x = -0.95;
+
+                            document.getElementById('briefcase-choice-panel').classList.remove('hidden');
+                            document.getElementById('extra-story-status').textContent = '💼 Темур открыл чемодан: IQOS или Контрабанда';
+                            document.getElementById('guide-text').textContent = 'Темур открыл чемодан: Стики IQOS или Контрабанда. Азамат выбирает Контрабанду!';
+                            playTone(620, 0.15);
+                        }
+                    }
+                } else if (simState === 'BRIEFCASE_OPEN') {
+                    caseLid.rotation.x = -Math.min(1.8, stateTimer * 2.5);
+                    if (stateTimer > 2.8) {
+                        simState = 'PAYING_DEAL';
+                        stateTimer = 0;
+                        contrabandPack.visible = false;
+                        cigaretteMesh.visible = true;
+                        cashStack.visible = false;
+                        playTone(880, 0.14, 'triangle', 0);
+                        playTone(1046, 0.18, 'triangle', 0.1);
+
+                        document.getElementById('portrait-thought').textContent = '🚬💵';
+                        document.getElementById('portrait-action-text').textContent = 'Взял Контрабанду, отдал деньги';
+                        document.getElementById('azamat-sub-status').textContent = '🚬 Взял Контрабанду! Идут в PUBG';
+                        document.getElementById('temur-sub-status').textContent = '💵 Получил оплату • Идёт в PUBG';
+                        document.getElementById('extra-story-status').textContent = '🎮 Идут в кабинет катать в PUBG Mobile!';
+                    }
+                } else if (simState === 'PAYING_DEAL') {
+                    if (stateTimer > 1.3) {
+                        briefcaseGroup.visible = false;
+                        document.getElementById('briefcase-choice-panel').classList.add('hidden');
+                        simState = 'WALKING_TO_PUBG';
+                        stateTimer = 0;
+                        camState.goalTarget.set(-3.2, 1.3, 1.2);
+                    }
+                } else if (simState === 'WALKING_TO_PUBG') {
+                    const aDone = moveCharacterToward(azamatGroup, POS_CHAIR, 2.7, dt, walkCycle);
+                    const tDone = moveCharacterToward(temurGroup, POS_TEMUR_CHAIR, 2.7, dt, walkCycle);
+                    if (aDone && tDone) {
+                        simState = 'PLAYING_PUBG';
+                        stateTimer = 0;
+
+                        azamatGroup.rotation.y = Math.PI;
+                        temurGroup.rotation.y = Math.PI;
+                        setPersonSittingPose(true);
+                        setPersonSittingPose(false);
+
+                        rightArmPivot.rotation.x = -0.85;
+                        leftArm.rotation.x = -0.85;
+                        azamatPhone.visible = true;
+                        temurPhone.visible = true;
+
+                        document.getElementById('portrait-thought').textContent = '🎮🔥';
+                        document.getElementById('portrait-action-text').textContent = 'Играет с Темуром в PUBG Mobile';
+                        document.getElementById('azamat-sub-status').textContent = '🎮 Катка в PUBG Mobile (Топ-1)';
+                        document.getElementById('temur-sub-status').textContent = '🎮 Прикрывает в PUBG Mobile';
+                        document.getElementById('extra-story-status').textContent = '🏆 Сидят в кабинете и катают в PUBG Mobile!';
+                        document.getElementById('guide-text').textContent = 'Сделка закрыта! Салыков Азамат и Темур сидят в кабинете и играют в PUBG Mobile!';
+                        playTone(659, 0.12, 'sine', 0);
+                        playTone(880, 0.22, 'sine', 0.14);
+                    }
+                } else if (simState === 'PLAYING_PUBG') {
+                    // Лёгкая анимация гейминга на смартфонах
+                    upperBodyPivot.rotation.z = Math.sin(elapsed * 5) * 0.04;
+                    temurTorso.rotation.z = -Math.sin(elapsed * 5) * 0.04;
+                }
+            }
+
+            // Обновление 3D плавающих бейджей
+            if (currentMode === 'EXTERIOR') {
+                update3DLabel('building-3d-label', new THREE.Vector3(11, 7.6, 3.5));
+            } else {
+                update3DLabel('azamat-3d-label', new THREE.Vector3(azamatGroup.position.x, 3.05, azamatGroup.position.z));
+                if (temurGroup.visible) {
+                    update3DLabel('temur-3d-label', new THREE.Vector3(temurGroup.position.x, 2.85, temurGroup.position.z));
+                }
+            }
+
+            renderer.render(scene, camera);
+        }
+
+        // Ресайз окна
+        window.addEventListener('resize', () => {
+            camera.aspect = window.innerWidth / window.innerHeight;
+            camera.updateProjectionMatrix();
+            renderer.setSize(window.innerWidth, window.innerHeight);
+            if (currentMode === 'EXTERIOR') {
+                camState.goalRadius = 34 * getPortraitZoomMultiplier();
+            } else {
+                camState.goalRadius = 17.5 * getPortraitZoomMultiplier();
+            }
+        });
+
+        window.onload = function () {
+            camState.radius = camState.goalRadius = 34 * getPortraitZoomMultiplier();
+            animate();
+        };
+    </script>
+</body>
+</html>
